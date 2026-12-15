@@ -254,6 +254,8 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 .chk input { accent-color: var(--art); width: 16px; height: 16px; margin: 0; }
 .icon { display: inline-grid; place-items: center; border: 1px solid var(--rule); background: var(--sheet); color: var(--ink); border-radius: 8px; height: 32px; width: 34px; padding: 0; cursor: pointer; }
 .icon svg { width: 16px; height: 16px; }
+.resetbtn { height: 32px; border: 1px solid var(--rule); background: var(--sheet); color: var(--ink2); border-radius: 8px; padding: 0 10px; font: 500 .8em var(--f-body); cursor: pointer; white-space: nowrap; }
+.resetbtn:hover { color: var(--art); border-color: var(--art); }
 main { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 18px 0; }
 #present { max-width: 1180px; margin: 0 auto; }
 #present .card { font-size: clamp(15px, .5vw + 11.5px, 20px); }
@@ -334,6 +336,7 @@ kbd { font: .82em var(--f-mono); border: 1px solid var(--rule); border-bottom-wi
       <button type="button" id="vBrowse" aria-pressed="false">Browse</button>
     </div>
     <label class="chk" for="coreOnly"><input type="checkbox" id="coreOnly"> Core only</label>
+    <button type="button" class="resetbtn" id="resetBtn" title="Clear revealed blanks, answers and your place in the deck">Reset progress</button>
     <button type="button" class="icon" id="themeBtn" aria-label="Switch between light and dark"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8,1.5 A6.5,6.5 0 0 1 8,14.5 Z" fill="currentColor"/></svg></button>
     <button type="button" class="icon" id="fsBtn" aria-label="Full screen"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5,5.5 V1.5 H5.5 M10.5,1.5 H14.5 V5.5 M14.5,10.5 V14.5 H10.5 M5.5,14.5 H1.5 V10.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
   </div>
@@ -3284,10 +3287,12 @@ window.THAI_EXPLAIN = {
     var on = (state[id] || {}).cz || [], cz = czOf(card);
     for (var i = 0; i < cz.length; i++) cz[i].classList.toggle('on', on.indexOf(i) >= 0);
   }
+  function saveState() { LS.set('state', state); }
   function czSave(card, id) {
     var cz = czOf(card), on = [];
     for (var i = 0; i < cz.length; i++) if (cz[i].classList.contains('on')) on.push(i);
     (state[id] = state[id] || {}).cz = on;
+    saveState();
     if (view === 'present') updateReveal();
   }
   function flash(el) { el.classList.remove('last'); void el.offsetWidth; el.classList.add('last'); }
@@ -3372,6 +3377,7 @@ window.THAI_EXPLAIN = {
   function toggleReveal(id, card) {
     var st = state[id] = state[id] || {};
     st.rev = !st.rev;
+    saveState();
     if (card) {
       card.classList.toggle('rev', st.rev);
       var b = card.querySelector('.bshow'); if (b) b.textContent = st.rev ? 'Hide answer' : 'Show answer';
@@ -3380,12 +3386,14 @@ window.THAI_EXPLAIN = {
   }
   function resetItem(id) {
     state[id] = {};
+    saveState();
     if (view === 'present') renderStage();
   }
   function selectOpt(it, v, card) {
     var st = state[it.id] = state[it.id] || {};
     if (st.rev) return;
     st.sel = v;
+    saveState();
     var opts = card.querySelectorAll('.opt');
     for (var i = 0; i < opts.length; i++) {
       var ov = opts[i].getAttribute('data-v');
@@ -3488,6 +3496,17 @@ window.THAI_EXPLAIN = {
   });
   $('q').addEventListener('input', applySearch);
   $('showAll').addEventListener('change', function () { $('blist').classList.toggle('showall', this.checked); });
+  $('resetBtn').addEventListener('click', function () {
+    if (!window.confirm('Reset progress? This clears every revealed blank and answer, your place in the deck and the saved settings of this deck.')) return;
+    try { for (var i = localStorage.length - 1; i >= 0; i--) { var k = localStorage.key(i); if (k && k.indexOf('rsraddeck:') === 0) localStorage.removeItem(k); } } catch (e) { }
+    state = {}; thxOpen = false; coreOnly = false; $('coreOnly').checked = false;
+    document.documentElement.removeAttribute('data-theme');
+    buildSeq(); idx = 0;
+    try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { }
+    setView('present'); renderStage();
+    try { localStorage.removeItem('rsraddeck:pos'); localStorage.removeItem('rsraddeck:view'); } catch (e) { }
+    try { window.scrollTo(0, 0); } catch (e) { }
+  });
   $('themeBtn').addEventListener('click', function () {
     var root = document.documentElement, t = root.getAttribute('data-theme');
     var dark = t ? t === 'dark' : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
@@ -3555,7 +3574,7 @@ window.THAI_EXPLAIN = {
 
   function start(data) {
     data = data || {};
-    if (data.state) state = data.state;
+    state = data.state || LS.get('state', {}) || {};
     coreOnly = typeof data.coreOnly === 'boolean' ? data.coreOnly : !!LS.get('core', false);
     $('coreOnly').checked = coreOnly;
     buildSeq();
